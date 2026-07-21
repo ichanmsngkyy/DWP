@@ -1,0 +1,288 @@
+openapi: 3.0.3
+info:
+  title: Game Retrospective Authentication API
+  version: 1.0.0
+  description: Contract for registration, cookie authentication, own-profile access, and password change.
+  license:
+    name: Unlicensed student project
+    url: https://choosealicense.com/no-permission/
+servers:
+  - url: /api
+paths:
+  /auth/csrf:
+    get:
+      tags: [Authentication]
+      summary: Issue an antiforgery request token
+      operationId: getCsrfToken
+      security: []
+      responses:
+        '200':
+          description: Token issued; the paired protected cookie is also set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfTokenResponse'
+        '429':
+          description: Too many token requests in a short period.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register an Author and begin an authenticated session
+      operationId: registerAuthor
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Author created and signed in; an authentication cookie is set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          description: Registration conflicts with an existing account.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Begin an authenticated session
+      operationId: login
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Signed in; an authentication cookie is set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: Generic failure for unknown, invalid, inactive, or temporarily blocked credentials.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationProblem'
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: End the current browser session
+      operationId: logout
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      responses:
+        '204':
+          description: Signed out and authentication cookie removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /profile/me:
+    get:
+      tags: [Profile]
+      summary: Get the authenticated user's profile
+      operationId: getMyProfile
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Current user's public account fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /profile/change-password:
+    post:
+      tags: [Profile]
+      summary: Change the authenticated user's password
+      operationId: changeMyPassword
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: Password changed, other sessions invalidated, and current session refreshed.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: __Host-GameRetro.Auth
+  parameters:
+    XsrfToken:
+      name: X-XSRF-TOKEN
+      in: header
+      required: true
+      description: Request token obtained from GET /auth/csrf and paired with its protected cookie.
+      schema:
+        type: string
+        minLength: 1
+  responses:
+    ValidationError:
+      description: One or more input or account validation rules failed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ValidationProblemDetails'
+    Unauthorized:
+      description: Authentication is absent, expired, or invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+  schemas:
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [displayName, email, password, confirmPassword]
+      properties:
+        displayName:
+          type: string
+          minLength: 2
+          maxLength: 50
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 256
+          writeOnly: true
+        confirmPassword:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 256
+          writeOnly: true
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          format: password
+          maxLength: 256
+          writeOnly: true
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword, confirmNewPassword]
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          maxLength: 256
+          writeOnly: true
+        newPassword:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 256
+          writeOnly: true
+        confirmNewPassword:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 256
+          writeOnly: true
+    UserProfileResponse:
+      type: object
+      additionalProperties: false
+      required: [displayName, email, role]
+      properties:
+        displayName:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [Author, Admin]
+    CsrfTokenResponse:
+      type: object
+      additionalProperties: false
+      required: [requestToken]
+      properties:
+        requestToken:
+          type: string
+          description: Send this value in X-XSRF-TOKEN for the next unsafe request.
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable non-sensitive application error code.
+    AuthenticationProblem:
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          properties:
+            code:
+              type: string
+              enum: [authentication_failed]
+    ValidationProblemDetails:
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          properties:
+            errors:
+              type: object
+              additionalProperties:
+                type: array
+                items:
+                  type: string

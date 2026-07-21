@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="dotnet-backend.csproj" />
+  <Project Path="../dotnet-backend.Tests/GameRetrospective.Api.Tests.csproj" />
 </Solution>

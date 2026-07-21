@@ -1,0 +1,939 @@
+openapi: 3.0.3
+info:
+  title: Game Retrospective Catalog and Moderation API
+  version: 1.0.0
+  description: >-
+    Backend contract for game administration, retrospective ownership and publication,
+    retrospective moderation, and user deactivation. Cookie authentication is required except
+    for explicitly public reads. Every unsafe method requires a paired antiforgery request token.
+  license:
+    name: Unlicensed student project
+    url: https://choosealicense.com/no-permission/
+servers:
+  - url: /api
+tags:
+  - name: Games
+    description: Public game catalog and Admin-only catalog management.
+  - name: Retrospectives
+    description: Public reading and owner-controlled retrospective authoring.
+  - name: Moderation
+    description: Admin retrospective moderation and immutable moderation history.
+  - name: User Administration
+    description: Admin-only user deactivation.
+paths:
+  /games:
+    get:
+      tags: [Games]
+      summary: List games visible to the caller
+      description: Anonymous callers receive Active games only. An Admin may request archived games.
+      operationId: listGames
+      security:
+        - {}
+        - cookieAuth: []
+      parameters:
+        - name: includeArchived
+          in: query
+          required: false
+          description: Admin-only option. Non-Admins requesting true receive 403.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Games visible to this caller.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GameResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Games]
+      summary: Create an Active game
+      operationId: createGame
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGameRequest'
+      responses:
+        '201':
+          description: Game created by an Admin.
+          headers:
+            Location:
+              description: Relative URL of the created game.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /games/{gameId}:
+    parameters:
+      - $ref: '#/components/parameters/GameId'
+    get:
+      tags: [Games]
+      summary: Get a game visible to the caller
+      description: An archived game is directly available only to an Admin.
+      operationId: getGame
+      security:
+        - {}
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Game details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Games]
+      summary: Update game details
+      operationId: updateGame
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateGameRequest'
+      responses:
+        '200':
+          description: Updated game with a new row version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /games/{gameId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/GameId'
+    post:
+      tags: [Games]
+      summary: Archive a game without deleting it
+      description: Repeating the command for an already archived game is an audited no-op.
+      operationId: archiveGame
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConcurrencyRequest'
+      responses:
+        '200':
+          description: Archived game, or its unchanged current representation for an idempotent retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /retrospectives:
+    get:
+      tags: [Retrospectives]
+      summary: List published retrospectives
+      operationId: listPublishedRetrospectives
+      security: []
+      parameters:
+        - name: gameId
+          in: query
+          required: false
+          description: Filter by Game while retaining published history for archived Games.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Published retrospectives ordered by publication time descending.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PublishedRetrospectiveResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+    post:
+      tags: [Retrospectives]
+      summary: Create an owned Draft retrospective
+      operationId: createRetrospective
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRetrospectiveRequest'
+      responses:
+        '201':
+          description: Draft created with ownership derived from the authenticated Author.
+          headers:
+            Location:
+              description: Relative URL of the created retrospective.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetrospectiveResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The selected Game does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: The selected Game is archived or the current Author is inactive.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /retrospectives/mine:
+    get:
+      tags: [Retrospectives]
+      summary: List the authenticated Author's retrospectives
+      operationId: listMyRetrospectives
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: All retained retrospectives owned by the caller.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RetrospectiveResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /retrospectives/{retrospectiveId}:
+    parameters:
+      - $ref: '#/components/parameters/RetrospectiveId'
+    get:
+      tags: [Retrospectives]
+      summary: Get a retrospective visible to the caller
+      description: >-
+        Published content is public. Private or moderated content is returned only to its owner or an
+        Admin; other callers receive 404 to avoid disclosing existence.
+      operationId: getRetrospective
+      security:
+        - {}
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Public or authorized private retrospective details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetrospectiveResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Retrospectives]
+      summary: Edit an owned Draft or Published retrospective
+      operationId: updateRetrospective
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRetrospectiveRequest'
+      responses:
+        '200':
+          description: Updated retrospective with a new row version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetrospectiveResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /retrospectives/{retrospectiveId}/publish:
+    parameters:
+      - $ref: '#/components/parameters/RetrospectiveId'
+    post:
+      tags: [Retrospectives]
+      summary: Publish an owned Draft
+      operationId: publishRetrospective
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConcurrencyRequest'
+      responses:
+        '200':
+          description: Published retrospective with publication time and a new row version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetrospectiveResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /retrospectives/{retrospectiveId}/moderation:
+    parameters:
+      - $ref: '#/components/parameters/RetrospectiveId'
+    post:
+      tags: [Moderation]
+      summary: Apply an Admin moderation transition
+      description: >-
+        Unpublish or remove eligible content, or restore Unpublished/Removed content to Draft. Every
+        effective transition creates one immutable ModerationRecord.
+      operationId: moderateRetrospective
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerateRetrospectiveRequest'
+      responses:
+        '200':
+          description: Moderated retrospective and the immutable record created with it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationResultResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /retrospectives/{retrospectiveId}/moderation-records:
+    parameters:
+      - $ref: '#/components/parameters/RetrospectiveId'
+    get:
+      tags: [Moderation]
+      summary: List retained moderation history
+      description: Available to the retrospective owner and Admins; other callers receive 404.
+      operationId: listRetrospectiveModerationRecords
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Immutable records ordered by occurrence time ascending.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModerationRecordResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /admin/users/{userId}/deactivate:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [User Administration]
+      summary: Deactivate a user and invalidate existing sessions
+      description: >-
+        Sets IsActive false and updates the security stamp atomically with immutable moderation and
+        audit history. Repeating for an inactive user is a no-op and does not duplicate history.
+      operationId: deactivateUser
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeactivateUserRequest'
+      responses:
+        '200':
+          description: Current inactive state, whether newly changed or already inactive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDeactivationResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Caller is not an Admin or attempted self-deactivation.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: __Host-GameRetro.Auth
+      description: Encrypted ASP.NET Core Identity application cookie.
+  parameters:
+    XsrfToken:
+      name: X-XSRF-TOKEN
+      in: header
+      required: true
+      description: Request token from GET /api/auth/csrf, paired with its protected cookie.
+      schema:
+        type: string
+        minLength: 1
+    GameId:
+      name: gameId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    RetrospectiveId:
+      name: retrospectiveId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: Existing ASP.NET Core Identity user identifier.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 450
+  responses:
+    ValidationError:
+      description: Input validation or antiforgery validation failed; no domain state changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ValidationProblemDetails'
+    Unauthorized:
+      description: Authentication is absent, expired, inactive, or invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Forbidden:
+      description: The authenticated caller lacks the required role.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    NotFound:
+      description: Resource does not exist or is private from this caller.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Conflict:
+      description: Row version is stale or the requested lifecycle transition is invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+  schemas:
+    GameStatus:
+      type: string
+      enum: [Active, Archived]
+    RetrospectiveStatus:
+      type: string
+      enum: [Draft, Published, Unpublished, Removed]
+    ModerationAction:
+      type: string
+      enum: [Unpublish, Remove, Restore]
+    ModerationTargetType:
+      type: string
+      enum: [Retrospective, User]
+    ModerationRecordAction:
+      type: string
+      enum: [Unpublish, Remove, Restore, DeactivateUser]
+    RowVersion:
+      type: string
+      format: byte
+      minLength: 12
+      maxLength: 12
+      pattern: '^[A-Za-z0-9+/]{11}=$'
+      description: Base64 representation of the SQL Server 8-byte rowversion value.
+      example: AAAAAAAAAAE=
+    CreateGameRequest:
+      type: object
+      additionalProperties: false
+      required: [title, description, developer, publisher, releaseDate]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        developer:
+          type: string
+          minLength: 1
+          maxLength: 200
+        publisher:
+          type: string
+          minLength: 1
+          maxLength: 200
+        releaseDate:
+          type: string
+          format: date
+          description: Must not be later than the current UTC date.
+        coverImageUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          nullable: true
+          description: Optional absolute HTTPS image reference; no upload occurs.
+    UpdateGameRequest:
+      type: object
+      additionalProperties: false
+      required: [title, description, developer, publisher, releaseDate, rowVersion]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        developer:
+          type: string
+          minLength: 1
+          maxLength: 200
+        publisher:
+          type: string
+          minLength: 1
+          maxLength: 200
+        releaseDate:
+          type: string
+          format: date
+        coverImageUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          nullable: true
+        rowVersion:
+          $ref: '#/components/schemas/RowVersion'
+    ConcurrencyRequest:
+      type: object
+      additionalProperties: false
+      required: [rowVersion]
+      properties:
+        rowVersion:
+          $ref: '#/components/schemas/RowVersion'
+    GameResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - description
+        - developer
+        - publisher
+        - releaseDate
+        - status
+        - createdAtUtc
+        - updatedAtUtc
+        - rowVersion
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        description:
+          type: string
+        developer:
+          type: string
+        publisher:
+          type: string
+        releaseDate:
+          type: string
+          format: date
+        coverImageUrl:
+          type: string
+          format: uri
+          nullable: true
+        status:
+          $ref: '#/components/schemas/GameStatus'
+        createdAtUtc:
+          type: string
+          format: date-time
+        updatedAtUtc:
+          type: string
+          format: date-time
+        rowVersion:
+          $ref: '#/components/schemas/RowVersion'
+    CreateRetrospectiveRequest:
+      type: object
+      additionalProperties: false
+      required: [gameId, title, content]
+      properties:
+        gameId:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        content:
+          type: string
+          minLength: 1
+          maxLength: 50000
+    UpdateRetrospectiveRequest:
+      type: object
+      additionalProperties: false
+      required: [title, content, rowVersion]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        content:
+          type: string
+          minLength: 1
+          maxLength: 50000
+        rowVersion:
+          $ref: '#/components/schemas/RowVersion'
+    ModerateRetrospectiveRequest:
+      type: object
+      additionalProperties: false
+      required: [action, reason, rowVersion]
+      properties:
+        action:
+          $ref: '#/components/schemas/ModerationAction'
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Trimmed before length validation and storage.
+        rowVersion:
+          $ref: '#/components/schemas/RowVersion'
+    DeactivateUserRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Trimmed before length validation and storage.
+    SafeGameSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, developer, publisher, releaseDate, status]
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        developer:
+          type: string
+        publisher:
+          type: string
+        releaseDate:
+          type: string
+          format: date
+        status:
+          $ref: '#/components/schemas/GameStatus'
+    SafeAuthorSummary:
+      type: object
+      additionalProperties: false
+      required: [id, displayName]
+      properties:
+        id:
+          type: string
+        displayName:
+          type: string
+    PublishedRetrospectiveResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - content
+        - status
+        - game
+        - author
+        - createdAtUtc
+        - updatedAtUtc
+        - publishedAtUtc
+        - rowVersion
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        content:
+          type: string
+        status:
+          type: string
+          enum: [Published]
+        game:
+          $ref: '#/components/schemas/SafeGameSummary'
+        author:
+          $ref: '#/components/schemas/SafeAuthorSummary'
+        createdAtUtc:
+          type: string
+          format: date-time
+        updatedAtUtc:
+          type: string
+          format: date-time
+        publishedAtUtc:
+          type: string
+          format: date-time
+        rowVersion:
+          $ref: '#/components/schemas/RowVersion'
+    RetrospectiveResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - content
+        - status
+        - game
+        - author
+        - createdAtUtc
+        - updatedAtUtc
+        - rowVersion
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        content:
+          type: string
+        status:
+          $ref: '#/components/schemas/RetrospectiveStatus'
+        game:
+          $ref: '#/components/schemas/SafeGameSummary'
+        author:
+          $ref: '#/components/schemas/SafeAuthorSummary'
+        createdAtUtc:
+          type: string
+          format: date-time
+        updatedAtUtc:
+          type: string
+          format: date-time
+        publishedAtUtc:
+          type: string
+          format: date-time
+          nullable: true
+        moderationReason:
+          type: string
+          nullable: true
+          minLength: 10
+          maxLength: 500
+          description: Latest active moderation reason; omitted from ordinary public Published reads.
+        rowVersion:
+          $ref: '#/components/schemas/RowVersion'
+    ModerationRecordResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - adminUserId
+        - targetType
+        - action
+        - reason
+        - fromState
+        - toState
+        - occurredAtUtc
+        - correlationId
+      properties:
+        id:
+          type: integer
+          format: int64
+        adminUserId:
+          type: string
+        targetType:
+          $ref: '#/components/schemas/ModerationTargetType'
+        retrospectiveId:
+          type: integer
+          format: int64
+          nullable: true
+        targetUserId:
+          type: string
+          nullable: true
+        action:
+          $ref: '#/components/schemas/ModerationRecordAction'
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+        fromState:
+          type: string
+        toState:
+          type: string
+        occurredAtUtc:
+          type: string
+          format: date-time
+        correlationId:
+          type: string
+    ModerationResultResponse:
+      type: object
+      additionalProperties: false
+      required: [retrospective, moderationRecord]
+      properties:
+        retrospective:
+          $ref: '#/components/schemas/RetrospectiveResponse'
+        moderationRecord:
+          $ref: '#/components/schemas/ModerationRecordResponse'
+    UserDeactivationResponse:
+      type: object
+      additionalProperties: false
+      required: [userId, isActive, changed, updatedAtUtc]
+      properties:
+        userId:
+          type: string
+        isActive:
+          type: boolean
+          enum: [false]
+        changed:
+          type: boolean
+          description: True only when this request performed the effective transition.
+        updatedAtUtc:
+          type: string
+          format: date-time
+        moderationRecord:
+          type: object
+          allOf:
+            - $ref: '#/components/schemas/ModerationRecordResponse'
+          nullable: true
+          description: Present for the effective transition; null for an idempotent no-op.
+    ProblemDetails:
+      type: object
+      required: [title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: Stable non-sensitive application error code.
+          enum:
+            - validation_failed
+            - antiforgery_validation_failed
+            - unauthorized
+            - forbidden
+            - not_found
+            - game_archived
+            - user_inactive
+            - ownership_violation
+            - invalid_state_transition
+            - concurrency_conflict
+            - self_deactivation_forbidden
+            - persistence_failed
+    ValidationProblemDetails:
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          properties:
+            errors:
+              type: object
+              additionalProperties:
+                type: array
+                items:
+                  type: string

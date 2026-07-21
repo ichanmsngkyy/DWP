@@ -19,8 +19,20 @@ node_modules/
 **/node_modules/
 dist/
 **/dist/
+coverage/
+**/coverage/
+playwright-report/
+**/playwright-report/
+test-results/
+**/test-results/
+*.mdf
+*.ldf
 
 # Logs and operating-system files
 *.log
 .DS_Store
 Thumbs.db
+*.tmp
+*.swp
+.vscode/
+.idea/
